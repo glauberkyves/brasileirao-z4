@@ -132,7 +132,7 @@
   'use strict';
   const RODADA = 38;
   const QTD_CAI = 4;
-  const INTERVALO_MS = 20000;
+  const INTERVALO_MS = 10000; // a ESPN guarda a resposta por 10 s (cache-control: max-age=10)
   const ALERTA_MS = 8000;
   const URL_TABELA = 'https://site.api.espn.com/apis/v2/sports/soccer/bra.1/standings';
   const URL_JOGOS = 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/scoreboard';
@@ -174,7 +174,8 @@
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       if (tentativa) await new Promise((r) => setTimeout(r, 1000 * tentativa));
       try {
-        const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        // Parâmetro novo a cada busca: fura o cache da CDN da ESPN, que às vezes devolve placar velho.
+        const r = await fetch(`${url}?_=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return await r.json();
       } catch (e) { ultimo = e; }
