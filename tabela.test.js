@@ -224,3 +224,14 @@ test('substituicoesNovas: na 1ª leitura do jogo só guarda; depois avisa as nov
   assert.deepEqual(T.substituicoesNovas(vistos, 'j1', [s1, s2]), [{ jogoId: 'j1', ...s2 }]);
   assert.deepEqual(T.substituicoesNovas(vistos, 'j1', [s1, s2]), []);
 });
+
+test('ultimosLances: gols e vermelhos mais recentes primeiro, pelo minuto', () => {
+  const g = (casa, fora, gols, cartoes) => ({ id: casa, casaId: casa, foraId: fora, golsCasa: 0, golsFora: 0, estado: 'in', relogio: "70'", gols, cartoes });
+  const jogos = [
+    g('A', 'B', [{ timeId: 'A', jogador: 'X', minuto: "60'", contra: false, penalti: false }],
+      [{ timeId: 'B', jogador: 'Y', minuto: "65'", tipo: 'vermelho' }, { timeId: 'B', jogador: 'Z', minuto: "66'", tipo: 'amarelo' }]),
+    g('C', 'D', [{ timeId: 'D', jogador: 'W', minuto: "45'+2'", contra: false, penalti: false }], []),
+  ];
+  const l = T.ultimosLances(jogos, 3);
+  assert.deepEqual(l.map((x) => `${x.tipo} ${x.jogador} ${x.minuto}`), ["vermelho Y 65'", "gol X 60'", "gol W 45'+2'"]);
+});

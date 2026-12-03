@@ -59,6 +59,13 @@
   .toast.sub { background: color-mix(in srgb, #3987e5 14%, var(--surface)); border-color: #3987e5; }
   .toast small { display: block; color: var(--ink2); font-weight: 500; font-size: .75em; }
   @keyframes entra { from { transform: translateY(20px); opacity: 0; } }
+  /* Últimos lances: gols e vermelhos recentes, fixos no topo para quem perdeu o aviso. */
+  .lances { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; font-size: clamp(15px, 1.35vw, 26px); }
+  .lances .rot { color: var(--ink2); font-weight: 700; font-size: .75em; text-transform: uppercase; letter-spacing: .05em; }
+  .lance { background: var(--surface); border: 1px solid var(--grid); border-radius: 999px; padding: .3em .9em; font-weight: 600; }
+  .lance b { font-weight: 800; }
+  .lance small { color: var(--ink2); font-weight: 500; }
+  .lance.novo { animation: pisca 1s 4; }
   /* Cartões do time na rodada, fixos ao lado do nome. */
   .selos { font-size: .6em; margin-left: .4em; white-space: nowrap; font-weight: 700; vertical-align: middle; }
   .selos .am { background: var(--warning); color: #0b0b0b; border-radius: 4px; padding: 0 .35em; margin-right: .25em; }
@@ -151,6 +158,7 @@
     <h1>CAI AGORA</h1>
     <div class="meta"><button id="subs" type="button" class="ligado">🔁 Avisos de substituição ligados</button><button id="cartoes" type="button" class="ligado">🟨 Avisos de cartão ligados</button><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
   </div>
+  <div class="lances" id="lances" aria-live="polite"></div>
   <div class="z4" id="beirada"></div>
   <div class="linha-z4">▼ ZONA DE REBAIXAMENTO</div>
   <div class="z4" id="z4"></div>
@@ -405,6 +413,37 @@
 
   /** Jogos da leitura anterior, para achar os gols novos. */
   let jogosAnteriores = null;
+  /** Leitura guardada por até 5 min: recarregar a página no meio do jogo não engole o gol que saiu nesse intervalo. */
+  const GUARDA_MS = 5 * 60 * 1000;
+  try {
+    const salvo = JSON.parse(localStorage.getItem('ultimaLeitura') || 'null');
+    if (salvo && Date.now() - salvo.t < GUARDA_MS && Array.isArray(salvo.jogos)) jogosAnteriores = salvo.jogos;
+  } catch (e) { /* guardado corrompido: começa do zero */ }
+  /** Lances já mostrados na faixa, para piscar só o novo. */
+  let lancesVistos = null;
+
+  /**
+   * Faixa "Últimos lances" com os 3 gols/vermelhos mais recentes da rodada.
+   * @param {Array<object>} jogos Jogos atuais.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string} HTML.
+   */
+  function faixaLances(jogos, porId) {
+    const lista = Tabela.ultimosLances(jogos, 3);
+    if (!lista.length) return '';
+    const jogosPorId = new Map(jogos.map((g) => [g.id, g]));
+    const chave = (x) => `${x.tipo}|${x.jogoId}|${x.jogador}|${x.minuto}`;
+    const html = lista.map((x) => {
+      const g = jogosPorId.get(x.jogoId);
+      const time = porId.get(x.timeId) ? porId.get(x.timeId).nome : '';
+      const placar = `${porId.get(g.casaId).nome} ${g.golsCasa}x${g.golsFora} ${porId.get(g.foraId).nome}`;
+      const novo = lancesVistos && !lancesVistos.has(chave(x)) ? ' novo' : '';
+      return `<span class="lance${novo}">${x.tipo === 'gol' ? '⚽' : '🟥'} ${esc(x.minuto)} <b>${esc(x.jogador || time)}</b>` +
+        ` <small>(${esc(time)}) · ${esc(placar)}</small></span>`;
+    }).join('');
+    lancesVistos = new Set(lista.map(chave));
+    return `<span class="rot">Últimos lances</span>${html}`;
+  }
   /** O navegador só deixa tocar som depois de um clique; o contexto nasce no clique do botão. */
   let ctxAudio = null;
   let somLigado = false;
@@ -759,6 +798,7 @@
       levouCartao = new Map();
       for (const c of cartoes) if (levouCartao.get(c.timeId) !== 'vermelho') levouCartao.set(c.timeId, c.tipo);
       jogosAnteriores = jogos;
+      try { localStorage.setItem('ultimaLeitura', JSON.stringify({ t: Date.now(), jogos })); } catch (e) { /* sem espaço: segue sem guardar */ }
       const avisos = gols.length ? [anunciarGols(gols, jogos, porId)] : [];
       // Gol tem prioridade na voz: com gol e cartão juntos, o cartão fala depois.
       if (cartoes.length) avisos.push(...anunciarCartoes(cartoes, jogos, porId));
@@ -813,6 +853,7 @@
       if (janela.open && janela.dataset.time) abrirCenarios(janela.dataset.time);
       ponto.classList.remove('erro');
       ultimaLeitura = Date.now();
+      document.getElementById('lances').innerHTML = faixaLances(jogos, porId);
       semConexao = null;
       mostrarIdade();
     } catch (e) {

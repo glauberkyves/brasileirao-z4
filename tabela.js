@@ -304,5 +304,27 @@
     return novas;
   }
 
-  return { parseSubstituicoes, substituicoesNovas, cartoesNovos, cartoesPorTime, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
+  /**
+   * Últimos gols e vermelhos da rodada, do mais recente para o mais antigo
+   * (pelo minuto do jogo; acréscimo conta: 45'+2' fica depois de 45').
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @param {number} n Quantos devolver.
+   * @returns {Array<{tipo:'gol'|'vermelho',jogoId:string,timeId:string,jogador:?string,minuto:string}>}
+   */
+  function ultimosLances(jogos, n) {
+    const valor = (m) => {
+      const [base, extra] = String(m).split('+').map((x) => parseInt(x, 10) || 0);
+      return base + (extra || 0) / 100; // sem acréscimo, extra vem undefined
+    };
+    const lista = [];
+    for (const g of jogos) {
+      for (const x of g.gols || []) lista.push({ tipo: 'gol', jogoId: g.id, timeId: x.timeId, jogador: x.jogador, minuto: x.minuto });
+      for (const c of g.cartoes || []) {
+        if (c.tipo === 'vermelho') lista.push({ tipo: 'vermelho', jogoId: g.id, timeId: c.timeId, jogador: c.jogador, minuto: c.minuto });
+      }
+    }
+    return lista.sort((a, b) => valor(b.minuto) - valor(a.minuto)).slice(0, n);
+  }
+
+  return { ultimosLances, parseSubstituicoes, substituicoesNovas, cartoesNovos, cartoesPorTime, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
 });
