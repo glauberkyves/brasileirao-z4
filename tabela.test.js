@@ -43,7 +43,7 @@ test('parseScoreboard lê placar e estado do jogo', () => {
       { homeAway: 'away', score: '1', team: { id: '2' } },
     ] }] }] };
   assert.deepEqual(T.parseScoreboard(json), [
-    { id: '9', casaId: '1', foraId: '2', golsCasa: 2, golsFora: 1, estado: 'in', relogio: "33'", gols: [] },
+    { id: '9', casaId: '1', foraId: '2', golsCasa: 2, golsFora: 1, estado: 'in', relogio: "33'", gols: [], cartoes: [] },
   ]);
 });
 
@@ -140,4 +140,55 @@ test('golsNovos: primeira leitura, gol anulado e jogo novo não tocam nada', () 
   assert.deepEqual(T.golsNovos(null, [comGols(2, 0, [])]), []);
   assert.deepEqual(T.golsNovos([comGols(1, 0, [])], [comGols(0, 0, [])]), []);
   assert.deepEqual(T.golsNovos([], [comGols(1, 0, [])]), []);
+});
+
+test('parseScoreboard lê os cartões (amarelo e vermelho) com jogador, time e minuto', () => {
+  const json = { events: [{ id: '9', status: { displayClock: "40'", type: { state: 'in' } },
+    competitions: [{
+      competitors: [
+        { homeAway: 'home', score: '0', team: { id: '1' } },
+        { homeAway: 'away', score: '0', team: { id: '2' } },
+      ],
+      details: [
+        { yellowCard: true, redCard: false, clock: { displayValue: "19'" }, team: { id: '1' }, athletesInvolved: [{ displayName: 'Lucca' }] },
+        { yellowCard: false, redCard: true, clock: { displayValue: "38'" }, team: { id: '2' }, athletesInvolved: [{ displayName: 'Zé' }] },
+        { scoringPlay: true, clock: { displayValue: "20'" }, team: { id: '1' }, athletesInvolved: [{ displayName: 'Gol' }] },
+      ],
+    }] }] };
+  assert.deepEqual(T.parseScoreboard(json)[0].cartoes, [
+    { timeId: '1', jogador: 'Lucca', minuto: "19'", tipo: 'amarelo' },
+    { timeId: '2', jogador: 'Zé', minuto: "38'", tipo: 'vermelho' },
+  ]);
+});
+
+/** Jogo com cartões para os testes de cartoesNovos. */
+function comCartoes(cartoes) {
+  return { id: '9', casaId: '1', foraId: '2', golsCasa: 0, golsFora: 0, estado: 'in', relogio: "40'", gols: [], cartoes };
+}
+
+test('cartoesNovos: acha só o cartão que entrou desde a última leitura', () => {
+  const a = { timeId: '1', jogador: 'Lucca', minuto: "19'", tipo: 'amarelo' };
+  const v = { timeId: '2', jogador: 'Zé', minuto: "38'", tipo: 'vermelho' };
+  assert.deepEqual(T.cartoesNovos([comCartoes([a])], [comCartoes([a, v])]), [{ jogoId: '9', ...v }]);
+});
+
+test('cartoesNovos: segundo amarelo do mesmo jogador vira um cartão novo', () => {
+  const a1 = { timeId: '1', jogador: 'Lucca', minuto: "19'", tipo: 'amarelo' };
+  const a2 = { timeId: '1', jogador: 'Lucca', minuto: "60'", tipo: 'vermelho' };
+  assert.deepEqual(T.cartoesNovos([comCartoes([a1])], [comCartoes([a1, a2])]), [{ jogoId: '9', ...a2 }]);
+});
+
+test('cartoesNovos: primeira leitura e jogo novo não avisam nada', () => {
+  const a = { timeId: '1', jogador: 'Lucca', minuto: "19'", tipo: 'amarelo' };
+  assert.deepEqual(T.cartoesNovos(null, [comCartoes([a])]), []);
+  assert.deepEqual(T.cartoesNovos([], [comCartoes([a])]), []);
+});
+
+test('expulsos: conta vermelhos por time', () => {
+  const jogos = [comCartoes([
+    { timeId: '1', jogador: 'A', minuto: "1'", tipo: 'amarelo' },
+    { timeId: '2', jogador: 'B', minuto: "2'", tipo: 'vermelho' },
+    { timeId: '2', jogador: 'C', minuto: "3'", tipo: 'vermelho' },
+  ])];
+  assert.deepEqual([...T.expulsos(jogos)], [['2', 2]]);
 });

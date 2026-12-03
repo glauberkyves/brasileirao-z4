@@ -34,6 +34,7 @@
    * @returns {Array<{id:string,casaId:string,foraId:string,golsCasa:number,golsFora:number,estado:string,relogio:string,gols:Array<object>}>}
    *   estado: 'pre' (não começou), 'in' (rolando) ou 'post' (acabou).
    *   gols: {timeId (quem ganhou o gol), jogador, minuto, contra, penalti}, na ordem do jogo.
+   *   cartoes: {timeId, jogador, minuto, tipo: 'amarelo' | 'vermelho'} (2º amarelo vem como vermelho).
    */
   function parseScoreboard(json) {
     return (json.events || []).map((ev) => {
@@ -50,6 +51,12 @@
           jogador: d.athletesInvolved && d.athletesInvolved[0] ? d.athletesInvolved[0].displayName : null,
           minuto: d.clock ? d.clock.displayValue : '',
           contra: Boolean(d.ownGoal), penalti: Boolean(d.penaltyKick),
+        })),
+        cartoes: (ev.competitions[0].details || []).filter((d) => d.yellowCard || d.redCard).map((d) => ({
+          timeId: String(d.team && d.team.id),
+          jogador: d.athletesInvolved && d.athletesInvolved[0] ? d.athletesInvolved[0].displayName : null,
+          minuto: d.clock ? d.clock.displayValue : '',
+          tipo: d.redCard ? 'vermelho' : 'amarelo',
         })),
       };
     });
@@ -211,5 +218,40 @@
     return novos;
   }
 
-  return { golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
+  /**
+   * Cartões que entraram entre duas leituras do placar (comparando jogador, time, minuto e tipo).
+   * Na primeira leitura e em jogo que não existia antes não avisa nada, para não
+   * despejar os cartões que já tinham saído ao abrir a página.
+   * @param {?Array<object>} antes Jogos da leitura anterior (null na primeira).
+   * @param {Array<object>} agora Jogos da leitura atual.
+   * @returns {Array<{jogoId:string,timeId:string,jogador:?string,minuto:string,tipo:string}>}
+   */
+  function cartoesNovos(antes, agora) {
+    if (!antes) return [];
+    const porId = new Map(antes.map((g) => [g.id, g]));
+    const chave = (c) => `${c.timeId}|${c.jogador}|${c.minuto}|${c.tipo}`;
+    const novos = [];
+    for (const g of agora) {
+      const a = porId.get(g.id);
+      if (!a) continue;
+      const vistos = new Set((a.cartoes || []).map(chave));
+      for (const c of g.cartoes || []) if (!vistos.has(chave(c))) novos.push({ jogoId: g.id, ...c });
+    }
+    return novos;
+  }
+
+  /**
+   * Quantos expulsos (vermelhos) cada time tem na rodada.
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @returns {Map<string,number>} Id do time → número de vermelhos (só quem tem algum).
+   */
+  function expulsos(jogos) {
+    const m = new Map();
+    for (const g of jogos) {
+      for (const c of g.cartoes || []) if (c.tipo === 'vermelho') m.set(c.timeId, (m.get(c.timeId) || 0) + 1);
+    }
+    return m;
+  }
+
+  return { cartoesNovos, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
 });

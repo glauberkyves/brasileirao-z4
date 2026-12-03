@@ -47,7 +47,17 @@
   @media (max-width: 800px) { .tabela .opc { display: none; } }
   #som { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
     border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: 1em; }
-  #som.ligado { border-color: var(--good); }
+  #som.ligado, #cartoes.ligado { border-color: var(--good); }
+  #cartoes { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
+    border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: .6em; }
+  /* Amarelo: aviso pequeno no canto, sem cobrir a tela. */
+  #toasts { position: fixed; right: 2vw; bottom: 2vw; display: flex; flex-direction: column; gap: .6em; z-index: 8; }
+  .toast { background: var(--surface); border: 1px solid var(--grid); border-left: 8px solid var(--warning); border-radius: 10px;
+    padding: .7em 1em; font-size: clamp(15px, 1.3vw, 24px); font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+    animation: entra .3s ease; max-width: 36vw; }
+  .toast small { display: block; color: var(--ink2); font-weight: 500; font-size: .75em; }
+  @keyframes entra { from { transform: translateY(20px); opacity: 0; } }
+  .expulso { font-size: .8em; margin-left: .3em; white-space: nowrap; }
   .alerta.gol { background: color-mix(in srgb, var(--good) 88%, black); }
 
   /* Os 4 que caem agora: o dado principal, bem grande. */
@@ -129,7 +139,7 @@
 <main>
   <div class="topo">
     <h1>CAI AGORA</h1>
-    <div class="meta"><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
+    <div class="meta"><button id="cartoes" type="button" class="ligado">🟨 Avisos de cartão ligados</button><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
   </div>
   <div class="z4" id="beirada"></div>
   <div class="linha-z4">▼ ZONA DE REBAIXAMENTO</div>
@@ -157,6 +167,7 @@
   </section>
 </main>
 <dialog id="janela" aria-label="Como escapar do rebaixamento"></dialog>
+<div id="toasts" aria-live="polite"></div>
 <div class="alerta" id="alerta" role="alert" title="Clique para fechar"></div>
 
 <script src="tabela.js"></script>
@@ -353,6 +364,19 @@
     return `<span class="antes">${b.pts}</span> → ${t.pts} pts<span class="dif">${dif > 0 ? '+' + dif : '+0'}</span>`;
   }
 
+  /** Expulsos por time na última leitura (id → nº de vermelhos). */
+  let expulsosPorTime = new Map();
+
+  /**
+   * Selo 🟥 com o número de expulsos do time na rodada (vazio se nenhum).
+   * @param {object} t Time.
+   * @returns {string} HTML.
+   */
+  function vermelhos(t) {
+    const n = expulsosPorTime.get(t.id) || 0;
+    return n ? `<span class="expulso" title="${n} expulso(s) na rodada">${'🟥'.repeat(n)}</span>` : '';
+  }
+
   /** Jogos da leitura anterior, para achar os gols novos. */
   let jogosAnteriores = null;
   /** O navegador só deixa tocar som depois de um clique; o contexto nasce no clique do botão. */
@@ -378,6 +402,94 @@
     } else speechSynthesis.cancel();
   }
   document.getElementById('som').addEventListener('click', alternarSom);
+
+  /** Avisos de cartão: ligados por padrão; a escolha fica salva neste navegador. */
+  let avisosCartao = localStorage.getItem('avisosCartao') !== '0';
+
+  /**
+   * Atualiza o botão dos avisos de cartão conforme o estado.
+   * @returns {void}
+   */
+  function mostrarBotaoCartoes() {
+    const b = document.getElementById('cartoes');
+    b.textContent = avisosCartao ? '🟨 Avisos de cartão ligados' : '⬜ Avisos de cartão desligados';
+    b.classList.toggle('ligado', avisosCartao);
+  }
+  document.getElementById('cartoes').addEventListener('click', () => {
+    avisosCartao = !avisosCartao;
+    localStorage.setItem('avisosCartao', avisosCartao ? '1' : '0');
+    mostrarBotaoCartoes();
+  });
+  mostrarBotaoCartoes();
+
+  /**
+   * Apito de juiz: três silvos curtos com trinado (onda senoidal ~2,8 kHz).
+   * @returns {void}
+   */
+  function apito() {
+    if (!ctxAudio) return;
+    const c = ctxAudio; const t0 = c.currentTime;
+    for (const [ini, dur] of [[0, 0.25], [0.35, 0.25], [0.7, 0.9]]) {
+      const o = c.createOscillator(); const g = c.createGain(); const lfo = c.createOscillator(); const prof = c.createGain();
+      o.type = 'sine'; o.frequency.value = 2800;
+      lfo.frequency.value = 28; prof.gain.value = 180; // trinado da bolinha do apito
+      lfo.connect(prof); prof.connect(o.frequency);
+      g.gain.setValueAtTime(0, t0 + ini);
+      g.gain.linearRampToValueAtTime(0.9, t0 + ini + 0.02);
+      g.gain.setValueAtTime(0.9, t0 + ini + dur - 0.03);
+      g.gain.linearRampToValueAtTime(0, t0 + ini + dur);
+      o.connect(g); g.connect(c.destination);
+      for (const x of [o, lfo]) { x.start(t0 + ini); x.stop(t0 + ini + dur); }
+    }
+  }
+
+  /**
+   * Mostra um aviso pequeno no canto (some sozinho em 7 s).
+   * @param {string} html Conteúdo já escapado.
+   * @returns {void}
+   */
+  function toast(html) {
+    const el = document.createElement('div');
+    el.className = 'toast'; el.innerHTML = html;
+    const box = document.getElementById('toasts');
+    box.appendChild(el);
+    while (box.children.length > 4) box.firstChild.remove();
+    setTimeout(() => el.remove(), 7000);
+  }
+
+  /**
+   * Avisa os cartões novos: amarelo no canto, vermelho na tela inteira com apito.
+   * A voz e o apito só tocam com o som ligado.
+   * @param {Array<object>} cartoes Saída de Tabela.cartoesNovos.
+   * @param {Array<object>} jogos Jogos atuais.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string[]} HTML dos vermelhos, para o aviso de tela cheia (já escapado).
+   */
+  function anunciarCartoes(cartoes, jogos, porId) {
+    const jogosPorId = new Map(jogos.map((g) => [g.id, g]));
+    const art = (nome) => (FEMININO.has(nome) ? 'da' : 'do');
+    const telaCheia = []; const frases = [];
+    let temVermelho = false;
+    for (const c of cartoes) {
+      const time = porId.get(c.timeId).nome;
+      const g = jogosPorId.get(c.jogoId);
+      const jogo = `${porId.get(g.casaId).nome} x ${porId.get(g.foraId).nome} · ${c.minuto}`;
+      const quem = c.jogador ? `${c.jogador}, ${art(time)} ${time}` : `${art(time) === 'da' ? 'A' : 'O'} ${time}`;
+      if (c.tipo === 'vermelho') {
+        temVermelho = true;
+        telaCheia.push(`🟥 CARTÃO VERMELHO<br><small style="font-size:.45em">${esc(quem)} · ${esc(jogo)}</small>`);
+        frases.push(`Cartão vermelho! ${quem}, expulso!`);
+      } else {
+        toast(`🟨 Amarelo: ${esc(c.jogador || time)}<small>${esc(time)} · ${esc(jogo)}</small>`);
+        frases.push(`Cartão amarelo para ${quem}.`);
+      }
+    }
+    if (somLigado) {
+      if (temVermelho) apito();
+      setTimeout(() => frases.forEach(falar), temVermelho ? 1700 : 0);
+    }
+    return telaCheia;
+  }
 
   /**
    * Buzina de estádio de 2 s: três dentes-de-serra em acorde, no volume máximo, com compressor
@@ -489,7 +601,7 @@
       const cls = [t.zona ? 'na-zona' : '', t.pos === corte ? 'corte' : '', mudou ? 'mudou' : ''].filter(Boolean).join(' ');
       return `<tr class="${cls}" data-time="${esc(t.id)}" title="Como o ${esc(t.nome)} escapa">
         <td>${t.pos}</td>
-        <td class="esq time">${escudoFrase(t)}${esc(t.nome)} <span class="mov">${mov}</span></td>
+        <td class="esq time">${escudoFrase(t)}${esc(t.nome)}${vermelhos(t)} <span class="mov">${mov}</span></td>
         <td class="pontos">${t.pts}</td><td>${t.j}</td><td>${t.v}</td><td class="opc">${t.e}</td><td class="opc">${t.d}</td>
         <td class="opc">${t.gp}</td><td class="opc">${t.gc}</td><td>${sg > 0 ? '+' : ''}${sg}</td>
         <td class="esq jogo">${placarCurto(t, jogos, porId)}</td>
@@ -507,7 +619,7 @@
   function avisar(html, gol = false) {
     const a = document.getElementById('alerta');
     a.innerHTML = `<div>${html}</div>`; // um bloco só, para o flex centralizar sem pôr as linhas lado a lado
-    a.classList.toggle('gol', gol);
+    a.classList.toggle('gol', gol); // verde no gol; vermelho (padrão) no Z4 e no cartão vermelho
     a.classList.add('on');
     clearTimeout(avisar.t);
     avisar.t = setTimeout(() => a.classList.remove('on'), ALERTA_MS);
@@ -556,6 +668,7 @@
       const base = Tabela.parseStandings(jt);
       const jogos = Tabela.parseScoreboard(jj);
       const sit = Tabela.situacao(base, jogos, RODADA, QTD_CAI);
+      expulsosPorTime = Tabela.expulsos(jogos);
       const porId = new Map(sit.map((t) => [t.id, t]));
       const nome = (id) => esc(porId.get(id).nome);
       const zona = sit.filter((t) => t.zona);
@@ -566,8 +679,11 @@
       const saiu = zonaAnterior ? zonaAnterior.filter((id) => !ids.includes(id)) : [];
       // Gols desde a última leitura: buzina + voz + tela; o aviso do Z4 vem junto, embaixo.
       const gols = Tabela.golsNovos(jogosAnteriores, jogos);
+      const cartoes = avisosCartao ? Tabela.cartoesNovos(jogosAnteriores, jogos) : [];
       jogosAnteriores = jogos;
       const avisos = gols.length ? [anunciarGols(gols, jogos, porId)] : [];
+      // Gol tem prioridade na voz: com gol e cartão juntos, o cartão fala depois.
+      if (cartoes.length) avisos.push(...anunciarCartoes(cartoes, jogos, porId));
       if (entrou.length) {
         avisos.push(`${entrou.map(nome).join(' e ')} ENTROU NO Z4` +
           (saiu.length ? `<br><small style="font-size:.5em">${saiu.map(nome).join(' e ')} saiu</small>` : ''));
@@ -583,7 +699,7 @@
         return `<div class="card${t.zona ? '' : ' beirada'}${entrou.includes(t.id) ? ' novo' : ''}" data-time="${esc(t.id)}"
           role="button" tabindex="0" title="Como o ${esc(t.nome)} escapa">
           <div class="selo"><i style="background:${r.cor}"></i>${r.texto}</div>
-          <div class="nome">${escudo(t)}${esc(t.nome)}</div>
+          <div class="nome">${escudo(t)}${esc(t.nome)}${vermelhos(t)}</div>
           <div class="agora ${t.zona ? 'caindo' : 'escapando'}">${t.zona ? '▼ CAINDO' : '▲ ESCAPANDO'}</div>
           <div class="placar">${placarDoTime(t, jogos, porId)}</div>
           <div class="pts">${pontos(t, antesPorId)}</div>
