@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Z4 ao vivo · Brasileirão</title>
+<style>
+  :root {
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --grid: #e1e0d9;
+    --good: #0ca30c; --warning: #fab219; --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --grid: #2c2c2a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font-family: system-ui, -apple-system, sans-serif; }
+  main { padding: 2vw 3vw; min-height: 100vh; display: flex; flex-direction: column; gap: 2.2vw; }
+  .topo { display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: clamp(28px, 3.4vw, 64px); margin: 0; font-weight: 800; letter-spacing: -.01em; }
+  .meta { color: var(--ink2); font-size: clamp(13px, 1.1vw, 20px); }
+  .ponto { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: var(--good); margin-right: .4em; }
+  .ponto.erro { background: var(--critical); }
+  #som { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
+    border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: 1em; }
+  #som.ligado { border-color: var(--good); }
+  .alerta.gol { background: color-mix(in srgb, var(--good) 88%, black); }
+
+  /* Os 4 que caem agora: o dado principal, bem grande. */
+  .z4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.4vw; }
+  @media (max-width: 800px) { .z4 { grid-template-columns: 1fr 1fr; } }
+  .card { background: var(--surface); border-radius: 1.2vw; padding: 1.6vw; border-top: .5vw solid var(--critical); }
+  .card.beirada { border-top-color: var(--warning); }
+  .linha-z4 { font-size: clamp(14px, 1.3vw, 24px); font-weight: 700; color: var(--critical); margin: -.6vw 0 -.8vw; }
+  .card.novo { animation: pisca 1s 4; }
+  .card { min-width: 0; overflow: hidden; }
+  .nome { font-size: clamp(22px, 2.3vw, 48px); white-space: nowrap; font-weight: 800; line-height: 1.05; display: flex; align-items: center; gap: .3em; }
+  .nome img { width: 1em; height: 1em; object-fit: contain; }
+  /* Destaque do card: a situação AGORA (caindo / escapando), num bloco com a cor de status. */
+  .agora { display: block; text-align: center; color: #fff; font-size: clamp(20px, 2.1vw, 42px); font-weight: 900; white-space: nowrap;
+    letter-spacing: .02em; line-height: 1.1; padding: .35em .3em; border-radius: .8vw; margin: .2em 0 .35em; }
+  .agora.caindo { background: var(--critical); }
+  .agora.escapando { background: var(--good); }
+  .pts { font-size: clamp(20px, 2vw, 38px); font-weight: 700; font-variant-numeric: tabular-nums; margin-top: .35em; }
+  .pts .antes { color: var(--ink2); font-weight: 500; }
+  .pts .dif { font-size: .65em; color: var(--ink2); font-weight: 600; margin-left: .3em; }
+  .placar { font-size: clamp(16px, 1.6vw, 32px); color: var(--ink2); margin-top: .5em; font-variant-numeric: tabular-nums; }
+  .placar b { color: var(--ink); }
+  .selo { font-size: clamp(13px, 1.2vw, 22px); font-weight: 700; margin-bottom: .5em; display: flex; gap: .4em; align-items: center; }
+  .selo i { width: .8em; height: .8em; border-radius: 3px; display: inline-block; }
+
+  /* E se sair um gol? Só as viradas que mudam o Z4. */
+  h2 { font-size: clamp(16px, 1.5vw, 28px); margin: 0 0 .6em; color: var(--ink2); text-transform: uppercase; letter-spacing: .05em; }
+  .gols { display: flex; flex-direction: column; gap: .5vw; }
+  .gol { font-size: clamp(20px, 2.4vw, 46px); font-weight: 600; }
+  .gol b { font-weight: 800; }
+  .gol .cai { color: var(--critical); }
+  .gol .sai { color: var(--good); }
+  /* Chance de cair: barra horizontal, uma cor só (magnitude), % em texto grande. */
+  .chances { display: flex; flex-direction: column; gap: .8vw; }
+  .chance { display: grid; grid-template-columns: minmax(230px, 19vw) 1fr minmax(110px, 9vw) minmax(90px, 7vw);
+    align-items: center; gap: 1.2vw; font-size: clamp(20px, 2.2vw, 42px); font-weight: 700; }
+  .chance .quem { display: flex; align-items: center; gap: .3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chance .quem img { width: 1em; height: 1em; object-fit: contain; }
+  .trilho { height: clamp(18px, 2.2vw, 40px); background: var(--grid); border-radius: 4px; overflow: hidden; }
+  .barra { height: 100%; background: var(--critical); border-radius: 0 4px 4px 0; transition: width .8s ease; }
+  .pct { text-align: right; font-size: 1.3em; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .delta { font-size: .6em; font-weight: 600; color: var(--ink2); font-variant-numeric: tabular-nums; }
+  .nota { color: var(--ink2); font-size: clamp(12px, .9vw, 16px); margin-top: .6em; }
+  .vazio { color: var(--ink2); font-size: clamp(16px, 1.6vw, 30px); }
+
+  .alerta { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+    background: color-mix(in srgb, var(--critical) 92%, black); color: #fff; font-size: clamp(32px, 6vw, 120px);
+    font-weight: 800; padding: 4vw; z-index: 9; cursor: pointer; }
+  .alerta.on { display: flex; }
+
+  /* Escudo clicável e janela de cenários. */
+  .card[data-time] { cursor: pointer; transition: transform .15s, box-shadow .15s; }
+  .card[data-time]:hover { transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+  img.clicavel { cursor: pointer; border-radius: 50%; transition: transform .15s; }
+  img.clicavel:hover { transform: scale(1.2); }
+  dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--grid); border-radius: 16px;
+    padding: 2vw 2.4vw; width: min(900px, 94vw); max-height: 90vh; }
+  dialog::backdrop { background: rgba(0, 0, 0, .65); }
+  .cab { display: flex; align-items: center; gap: .4em; font-size: clamp(26px, 2.6vw, 48px); font-weight: 800; }
+  .cab img { width: 1.2em; height: 1.2em; object-fit: contain; }
+  .cab .fechar { margin-left: auto; background: none; border: 0; color: var(--ink2); font-size: .8em; cursor: pointer; }
+  .sub { color: var(--ink2); font-size: clamp(15px, 1.3vw, 22px); margin: .3em 0 1em; }
+  .sub b { color: var(--ink); }
+  .cenario { border-top: 1px solid var(--grid); padding: .9em 0; font-size: clamp(17px, 1.5vw, 26px); }
+  .cenario h3 { margin: 0 0 .4em; font-size: 1em; display: flex; align-items: center; gap: .5em; flex-wrap: wrap; }
+  .cenario h3 img { width: 1.3em; height: 1.3em; object-fit: contain; vertical-align: middle; }
+  .res { color: #fff; font-weight: 800; padding: .1em .6em; border-radius: 6px; font-size: .85em; }
+  .res.sempre { background: var(--good); }
+  .res.nunca { background: var(--critical); }
+  .res.depende { background: var(--warning); color: #0b0b0b; }
+  .cond { margin: .35em 0 .35em .2em; display: flex; flex-wrap: wrap; align-items: center; gap: .35em; }
+  .cond img { width: 1.3em; height: 1.3em; object-fit: contain; vertical-align: middle; }
+  .cond .e { color: var(--ink2); font-weight: 700; font-size: .8em; }
+  .ou { color: var(--ink2); font-weight: 800; font-size: .8em; margin: .2em 0 .2em .2em; }
+  @keyframes pisca { 50% { background: color-mix(in srgb, var(--critical) 30%, var(--surface)); } }
+</style>
+</head>
+<body>
+<main>
+  <div class="topo">
+    <h1>CAI AGORA</h1>
+    <div class="meta"><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
+  </div>
+  <div class="z4" id="beirada"></div>
+  <div class="linha-z4">▼ ZONA DE REBAIXAMENTO</div>
+  <div class="z4" id="z4"></div>
+
+  <section>
+    <h2>Chance de cair</h2>
+    <div class="chances" id="chances"></div>
+    <div class="nota">20 mil simulações do resto dos jogos a cada atualização: gols sorteados (Poisson) pela média de
+      ataque e defesa de cada time no campeonato, mando de campo e minutos que faltam. Estimativa, não certeza.</div>
+  </section>
+
+  <section>
+    <h2>Se sair um gol</h2>
+    <div class="gols" id="gols"></div>
+  </section>
+</main>
+<dialog id="janela" aria-label="Como escapar do rebaixamento"></dialog>
+<div class="alerta" id="alerta" role="alert" title="Clique para fechar"></div>
+
+<script src="tabela.js"></script>
+<script src="probabilidade.js"></script>
+<script src="cenarios.js"></script>
+<script>
+  'use strict';
+  const RODADA = 38;
+  const QTD_CAI = 4;
+  const INTERVALO_MS = 20000;
+  const ALERTA_MS = 8000;
+  const URL_TABELA = 'https://site.api.espn.com/apis/v2/sports/soccer/bra.1/standings';
+  const URL_JOGOS = 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/scoreboard';
+
+  /** Status: cor reservada + ícone + texto (nunca só a cor). */
+  const RISCO = {
+    rebaixado: { cor: 'var(--critical)', texto: '▼ REBAIXADO' },
+    risco: { cor: 'var(--warning)', texto: '! AINDA PODE ESCAPAR' },
+    // Time fora do Z4 que ainda pode cair.
+    beirada: { cor: 'var(--warning)', texto: '! AINDA PODE CAIR' },
+    salvo: { cor: 'var(--good)', texto: '✓ SALVO' },
+  };
+
+  let zonaAnterior = null;
+  /** Pontos e jogos de cada time antes da rodada (id → {pts, j}). */
+  const antesDaRodada = new Map();
+  /** Chance da atualização anterior, para mostrar quanto subiu ou desceu. */
+  let chanceAnterior = null;
+  /** Chance da última atualização (usada pela janela de cenários). */
+  let chanceAtual = new Map();
+
+  /**
+   * Escapa texto vindo da API antes de ir para o HTML (OWASP A03, CWE-79).
+   * @param {*} s Valor qualquer.
+   * @returns {string} Texto seguro para innerHTML.
+   */
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  /**
+   * GET com timeout de 10 s e até 2 novas tentativas (espera 1 s, depois 2 s).
+   * @param {string} url Endereço público da ESPN.
+   * @returns {Promise<object>} JSON da resposta.
+   * @throws {Error} Se as 3 tentativas falharem.
+   */
+  async function buscar(url) {
+    let ultimo;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      if (tentativa) await new Promise((r) => setTimeout(r, 1000 * tentativa));
+      try {
+        const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return await r.json();
+      } catch (e) { ultimo = e; }
+    }
+    throw ultimo;
+  }
+
+  /**
+   * HTML do escudo (só URL https, para não aceitar esquema estranho).
+   * @param {object} t Time.
+   * @returns {string}
+   */
+  function escudo(t) {
+    // data-time: clicar no escudo abre os cenários do time (ver abrirCenarios).
+    return t.escudo && /^https:\/\//.test(t.escudo)
+      ? `<img class="clicavel" alt="${esc(t.nome)}" title="Como o ${esc(t.nome)} escapa" data-time="${esc(t.id)}" src="${esc(t.escudo)}">`
+      : '';
+  }
+
+  /**
+   * Escudo pequeno, sem clique, para as frases dos cenários.
+   * @param {object} t Time.
+   * @returns {string}
+   */
+  function escudoFrase(t) {
+    return t.escudo && /^https:\/\//.test(t.escudo) ? `<img alt="" src="${esc(t.escudo)}">` : '';
+  }
+
+  /**
+   * Frase de uma condição num jogo, com os escudos ("[B] Botafogo não vence o [S] Santos").
+   * @param {object} g Jogo.
+   * @param {Set<string>} permitidos Resultados aceitos: 'casa', 'empate', 'fora'.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string} HTML.
+   */
+  function fraseCondicao(g, permitidos, porId) {
+    const c = porId.get(g.casaId); const f = porId.get(g.foraId);
+    const C = `${escudoFrase(c)} <b>${esc(c.nome)}</b>`; const F = `${escudoFrase(f)} <b>${esc(f.nome)}</b>`;
+    const tem = (r) => permitidos.has(r);
+    if (permitidos.size === 1 && tem('casa')) return `${C} vence ${F}`;
+    if (permitidos.size === 1 && tem('fora')) return `${F} vence ${C}`;
+    if (permitidos.size === 1) return `${C} e ${F} empatam`;
+    if (!tem('fora')) return `${F} não vence ${C}`;
+    if (!tem('casa')) return `${C} não vence ${F}`;
+    return `${C} x ${F} não termina empatado`;
+  }
+
+  /** Dados da última atualização, usados pela janela de cenários. */
+  let ultimo = null;
+
+  /**
+   * Abre a janela com as possibilidades do time escapar.
+   * @param {string} timeId
+   * @returns {void}
+   */
+  function abrirCenarios(timeId) {
+    if (!ultimo) return;
+    const { base, jogos, sit, chance } = ultimo;
+    const porId = new Map(sit.map((t) => [t.id, t]));
+    const t = porId.get(timeId);
+    const janela = document.getElementById('janela');
+    const p = chance.get(timeId) || 0;
+    let corpo;
+    if (t.risco === 'salvo') corpo = '<div class="cenario"><span class="res sempre">✓ JÁ ESTÁ SALVO</span></div>';
+    else if (t.risco === 'rebaixado') corpo = '<div class="cenario"><span class="res nunca">▼ JÁ ESTÁ REBAIXADO</span></div>';
+    else {
+      const jogo = jogos.find((g) => g.casaId === timeId || g.foraId === timeId);
+      const adv = jogo ? porId.get(jogo.casaId === timeId ? jogo.foraId : jogo.casaId) : null;
+      const verbo = { vitoria: 'VENCER', empate: 'EMPATAR', derrota: 'PERDER' };
+      const passado = { vitoria: 'VENCEU', empate: 'EMPATOU', derrota: 'PERDEU' };
+      const jogosPorId = new Map(jogos.map((g) => [g.id, g]));
+      const r = Cenarios.cenarios(base, jogos, RODADA, QTD_CAI, timeId);
+      corpo = r.porResultado.map((pr) => {
+        const prep = { vitoria: 'O', empate: 'COM O', derrota: 'PARA O' }[pr.resultado];
+        const contra = adv ? `${prep} ${escudoFrase(adv)} ${esc(adv.nome).toUpperCase()}` : '';
+        const se = !pr.resultado ? 'Sem jogo' : jogo.estado === 'post'
+          ? `${passado[pr.resultado]} ${contra}`
+          : `SE ${verbo[pr.resultado]} ${contra}`;
+        const selo = pr.status === 'sempre' ? '<span class="res sempre">✓ ESCAPA</span>'
+          : pr.status === 'nunca' ? '<span class="res nunca">▼ CAI</span>'
+          : '<span class="res depende">! ESCAPA SE…</span>';
+        let conds = '';
+        if (pr.status === 'depende') {
+          conds = pr.condicoes
+            ? pr.condicoes.map((grupo) => `<div class="cond">${grupo
+              .map((c) => fraseCondicao(jogosPorId.get(c.jogoId), c.permitidos, porId)).join(' <span class="e">E</span> ')}</div>`)
+              .join('<div class="ou">OU</div>')
+            : '<div class="cond">Muitas combinações para resumir.</div>';
+        }
+        return `<div class="cenario"><h3>${se} ${selo}</h3>${conds}</div>`;
+      }).join('');
+    }
+    janela.innerHTML = `<div class="cab">${escudoFrase(t)}${esc(t.nome)}
+        <button class="fechar" aria-label="Fechar" onclick="this.closest('dialog').close()">✕</button></div>
+      <div class="sub">${t.pos}º agora · ${t.pts} pts · chance de escapar <b>${Math.round((1 - p) * 100)}%</b></div>
+      ${corpo}
+      <div class="nota">Considera só quem vence cada jogo (com o menor placar a partir do atual); se o desempate for no saldo,
+        um placar maior pode mudar o cenário. Atualiza com a tela.</div>`;
+    janela.dataset.time = timeId;
+    if (!janela.open) janela.showModal();
+  }
+
+  // Teclado: Enter ou espaço no card abre os cenários.
+  document.addEventListener('keydown', (e) => {
+    const card = e.target.closest && e.target.closest('.card[data-time]');
+    if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); abrirCenarios(card.dataset.time); }
+  });
+
+  document.addEventListener('click', (e) => {
+    const alvo = e.target.closest('[data-time]:not(dialog)');
+    if (alvo) abrirCenarios(alvo.dataset.time);
+    else if (e.target.id === 'janela') e.target.close(); // clique fora do conteúdo fecha
+  });
+
+  /**
+   * Placar curto do jogo do time ("Cruzeiro 0 x 1 Inter · 67'").
+   * @param {object} t Time.
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string} HTML.
+   */
+  function placarDoTime(t, jogos, porId) {
+    const jg = jogos.find((g) => g.casaId === t.id || g.foraId === t.id);
+    if (!jg) return '';
+    const c = porId.get(jg.casaId); const f = porId.get(jg.foraId);
+    if (jg.estado === 'pre') return `${esc(c.nome)} x ${esc(f.nome)} · não começou`;
+    const quando = jg.estado === 'post' ? 'fim' : esc(jg.relogio);
+    return `${esc(c.nome)} <b>${jg.golsCasa} x ${jg.golsFora}</b> ${esc(f.nome)} · ${quando}`;
+  }
+
+  /**
+   * Pontos antes da rodada → agora ("41 → 42 pts +1"). Antes do jogo começar, só o número.
+   * @param {object} t Time com a situação ao vivo.
+   * @param {Map<string,object>} antesPorId Time da tabela-base (antes da rodada) por id.
+   * @returns {string} HTML.
+   */
+  function pontos(t, antesPorId) {
+    const b = antesPorId.get(t.id);
+    if (!b || t.j === b.j) return `${t.pts} pts`;
+    const dif = t.pts - b.pts;
+    return `<span class="antes">${b.pts}</span> → ${t.pts} pts<span class="dif">${dif > 0 ? '+' + dif : '+0'}</span>`;
+  }
+
+  /** Jogos da leitura anterior, para achar os gols novos. */
+  let jogosAnteriores = null;
+  /** O navegador só deixa tocar som depois de um clique; o contexto nasce no clique do botão. */
+  let ctxAudio = null;
+  let somLigado = false;
+  /** Nomes femininos ("da Chapecoense"). */
+  const FEMININO = new Set(['Chapecoense']);
+
+  /**
+   * Liga ou desliga o som de gol (precisa de um clique do usuário para o navegador liberar o áudio).
+   * @returns {void}
+   */
+  function alternarSom() {
+    somLigado = !somLigado;
+    const b = document.getElementById('som');
+    b.textContent = somLigado ? '🔊 Som de gol ligado' : '🔇 Ativar som de gol';
+    b.classList.toggle('ligado', somLigado);
+    if (somLigado) {
+      ctxAudio = ctxAudio || new (window.AudioContext || window.webkitAudioContext)();
+      ctxAudio.resume();
+      buzina();
+      setTimeout(() => falar('Som ligado. Vou avisar todos os gols.'), 1500);
+    } else speechSynthesis.cancel();
+  }
+  document.getElementById('som').addEventListener('click', alternarSom);
+
+  /**
+   * Buzina de estádio de 2 s: três dentes-de-serra em acorde, no volume máximo, com compressor
+   * para soar alto sem estourar.
+   * @returns {void}
+   */
+  function buzina() {
+    if (!ctxAudio) return;
+    const c = ctxAudio; const t = c.currentTime;
+    const comp = c.createDynamicsCompressor(); comp.connect(c.destination);
+    const g = c.createGain(); g.connect(comp);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(1, t + 0.05);
+    g.gain.setValueAtTime(1, t + 1.8);
+    g.gain.linearRampToValueAtTime(0, t + 2);
+    for (const f of [233, 294, 349]) {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      o.connect(g); o.start(t); o.stop(t + 2);
+    }
+  }
+
+  /**
+   * Fala o texto em português do Brasil, no volume máximo.
+   * @param {string} texto
+   * @returns {void}
+   */
+  function falar(texto) {
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = 'pt-BR'; u.volume = 1; u.rate = 1.05;
+    const voz = speechSynthesis.getVoices().find((v) => v.lang === 'pt-BR' || v.lang === 'pt_BR');
+    if (voz) u.voice = voz;
+    speechSynthesis.speak(u);
+  }
+
+  /**
+   * Anuncia os gols novos: buzina e voz ("Gol do Grêmio! Gol de Fulano, do Grêmio!") se o som
+   * estiver ligado, e devolve o HTML do aviso de tela cheia.
+   * @param {Array<object>} gols Saída de Tabela.golsNovos.
+   * @param {Array<object>} jogos Jogos atuais.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string} HTML (já escapado).
+   */
+  function anunciarGols(gols, jogos, porId) {
+    const jogosPorId = new Map(jogos.map((g) => [g.id, g]));
+    const art = (nome) => (FEMININO.has(nome) ? 'da' : 'do');
+    const html = []; const frases = [];
+    for (const gol of gols) {
+      const time = porId.get(gol.timeId).nome;
+      const g = jogosPorId.get(gol.jogoId);
+      const placar = `${porId.get(g.casaId).nome} ${g.golsCasa} x ${g.golsFora} ${porId.get(g.foraId).nome}`;
+      let autor = '';
+      if (gol.jogador && gol.contra) autor = `Gol contra de ${gol.jogador}`;
+      else if (gol.jogador) autor = `Gol de ${gol.jogador}, ${art(time)} ${time}${gol.penalti ? ', de pênalti' : ''}`;
+      frases.push(`Gooool ${art(time)} ${time}! ${autor ? autor + '!' : ''} ${placar.replace(' x ', ' a ')}.`);
+      html.push(`⚽ GOOOL ${art(time).toUpperCase()} ${esc(time).toUpperCase()}` +
+        `<br><small style="font-size:.45em">${autor ? esc(autor) + ' · ' : ''}${esc(placar)}</small>`);
+    }
+    if (somLigado) {
+      buzina();
+      setTimeout(() => frases.forEach(falar), 2000);
+    }
+    return html.join('<br>');
+  }
+
+  /**
+   * Mostra o aviso de tela cheia por alguns segundos.
+   * @param {string} html Conteúdo já escapado.
+   * @returns {void}
+   */
+  function avisar(html, gol = false) {
+    const a = document.getElementById('alerta');
+    a.innerHTML = `<div>${html}</div>`; // um bloco só, para o flex centralizar sem pôr as linhas lado a lado
+    a.classList.toggle('gol', gol);
+    a.classList.add('on');
+    clearTimeout(avisar.t);
+    avisar.t = setTimeout(() => a.classList.remove('on'), ALERTA_MS);
+  }
+  document.getElementById('alerta').addEventListener('click', (e) => e.currentTarget.classList.remove('on'));
+
+  /**
+   * Barras com a chance de cada time cair (só quem tem chance acima de 0,5%).
+   * Quem já está matematicamente rebaixado aparece no fim com 100%.
+   * @param {Array<object>} base Tabela-base.
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @param {Map<string,object>} porId Times (com situação) por id.
+   * @returns {string} HTML.
+   */
+  function painelDeChances(base, jogos, porId) {
+    const p = Probabilidade.chanceDeCair(base, jogos, RODADA, QTD_CAI);
+    const lista = [...p].filter(([, v]) => v >= 0.005)
+      .sort((a, b) => (a[1] === 1) - (b[1] === 1) || b[1] - a[1]);
+    const html = lista.map(([id, v]) => {
+      const t = porId.get(id);
+      const antes = chanceAnterior ? chanceAnterior.get(id) : undefined;
+      const d = antes === undefined ? 0 : Math.round((v - antes) * 100);
+      // Variação abaixo de 2 p.p. é ruído das simulações; não mostra.
+      const delta = Math.abs(d) >= 2 ? `${d > 0 ? '▲' : '▼'} ${Math.abs(d)}` : '';
+      return `<div class="chance">
+        <div class="quem">${escudo(t)}${esc(t.nome)}</div>
+        <div class="trilho" role="img" aria-label="${esc(t.nome)}: ${Math.round(v * 100)}%">
+          <div class="barra" style="width:${(v * 100).toFixed(1)}%"></div></div>
+        <div class="pct">${v >= 0.995 && v < 1 ? '>99' : Math.round(v * 100)}%</div>
+        <div class="delta">${delta}</div>
+      </div>`;
+    }).join('');
+    chanceAnterior = p;
+    chanceAtual = p;
+    return html || '<div class="vazio">Ninguém mais corre risco.</div>';
+  }
+
+  /**
+   * Busca os dados, recalcula e redesenha a tela.
+   * @returns {Promise<void>}
+   */
+  async function atualizar() {
+    const ponto = document.getElementById('ponto');
+    try {
+      const [jt, jj] = await Promise.all([buscar(URL_TABELA), buscar(URL_JOGOS)]);
+      const base = Tabela.parseStandings(jt);
+      const jogos = Tabela.parseScoreboard(jj);
+      const sit = Tabela.situacao(base, jogos, RODADA, QTD_CAI);
+      const porId = new Map(sit.map((t) => [t.id, t]));
+      const nome = (id) => esc(porId.get(id).nome);
+      const zona = sit.filter((t) => t.zona);
+
+      // Aviso grande quando o Z4 muda entre uma atualização e outra.
+      const ids = zona.map((t) => t.id);
+      const entrou = zonaAnterior ? ids.filter((id) => !zonaAnterior.includes(id)) : [];
+      const saiu = zonaAnterior ? zonaAnterior.filter((id) => !ids.includes(id)) : [];
+      // Gols desde a última leitura: buzina + voz + tela; o aviso do Z4 vem junto, embaixo.
+      const gols = Tabela.golsNovos(jogosAnteriores, jogos);
+      jogosAnteriores = jogos;
+      const avisos = gols.length ? [anunciarGols(gols, jogos, porId)] : [];
+      if (entrou.length) {
+        avisos.push(`${entrou.map(nome).join(' e ')} ENTROU NO Z4` +
+          (saiu.length ? `<br><small style="font-size:.5em">${saiu.map(nome).join(' e ')} saiu</small>` : ''));
+      }
+      if (avisos.length) avisar(avisos.join('<hr style="width:60%;opacity:.4">'), gols.length > 0);
+
+      // Pontos antes da rodada: guardados na 1ª leitura em que o time ainda não tinha jogado,
+      // porque a ESPN troca a tabela-base pelo resultado final logo depois do apito.
+      for (const t of base) if (t.j < RODADA && !antesDaRodada.has(t.id)) antesDaRodada.set(t.id, { pts: t.pts, j: t.j });
+      const antesPorId = antesDaRodada;
+      const card = (t) => {
+        const r = RISCO[!t.zona && t.risco === 'risco' ? 'beirada' : t.risco];
+        return `<div class="card${t.zona ? '' : ' beirada'}${entrou.includes(t.id) ? ' novo' : ''}" data-time="${esc(t.id)}"
+          role="button" tabindex="0" title="Como o ${esc(t.nome)} escapa">
+          <div class="selo"><i style="background:${r.cor}"></i>${r.texto}</div>
+          <div class="nome">${escudo(t)}${esc(t.nome)}</div>
+          <div class="agora ${t.zona ? 'caindo' : 'escapando'}">${t.zona ? '▼ CAINDO' : '▲ ESCAPANDO'}</div>
+          <div class="placar">${placarDoTime(t, jogos, porId)}</div>
+          <div class="pts">${pontos(t, antesPorId)}</div>
+        </div>`;
+      };
+      // Os 4 logo acima do Z4 (13º ao 16º): junto com o Z4, os últimos 8.
+      const n = sit.length;
+      document.getElementById('beirada').innerHTML = sit.slice(n - QTD_CAI - 4, n - QTD_CAI).map(card).join('');
+      document.getElementById('z4').innerHTML = zona.map(card).join('');
+
+      // Só os gols que mudam alguém de lado; o resto não interessa aqui.
+      const viradas = [];
+      jogos.forEach((g, i) => {
+        if (g.estado === 'post') return;
+        for (const lado of ['casa', 'fora']) {
+          const r = Tabela.simularGol(base, jogos, i, lado, RODADA, QTD_CAI);
+          if (!r.entram.length) continue;
+          viradas.push(`<div class="gol">⚽ Gol do <b>${nome(lado === 'casa' ? g.casaId : g.foraId)}</b> →
+            <span class="cai">▼ ${r.entram.map(nome).join(', ')} cai</span> ·
+            <span class="sai">▲ ${r.saem.map(nome).join(', ')} sai</span></div>`);
+        }
+      });
+      document.getElementById('gols').innerHTML = viradas.join('') ||
+        '<div class="vazio">Nenhum gol sozinho muda o Z4 agora.</div>';
+
+      document.getElementById('chances').innerHTML = painelDeChances(base, jogos, porId);
+
+      zonaAnterior = ids;
+      ultimo = { base, jogos, sit, chance: chanceAtual };
+      // Janela aberta acompanha o placar.
+      const janela = document.getElementById('janela');
+      if (janela.open && janela.dataset.time) abrirCenarios(janela.dataset.time);
+      ponto.classList.remove('erro');
+      document.getElementById('atualizado').textContent = `ao vivo · ${new Date().toLocaleTimeString('pt-BR')}`;
+    } catch (e) {
+      ponto.classList.add('erro');
+      document.getElementById('atualizado').textContent = `sem conexão com a ESPN (${e.message}); tentando de novo`;
+    }
+  }
+
+  atualizar();
+  setInterval(atualizar, INTERVALO_MS);
+</script>
+</body>
+</html>
