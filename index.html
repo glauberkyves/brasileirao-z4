@@ -92,6 +92,13 @@
     letter-spacing: .02em; line-height: 1.1; padding: .35em .3em; border-radius: .8vw; margin: .2em 0 .35em; }
   .agora.caindo { background: var(--critical); }
   .agora.escapando { background: var(--good); }
+  /* Destino decidido: faixa com borda dupla para diferenciar de "caindo/escapando agora". */
+  .agora.salvo { background: var(--good); box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .55); }
+  .agora.rebaixado { background: var(--critical); box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .55); }
+  .final { display: none; font-size: clamp(22px, 2.6vw, 50px); font-weight: 800; background: var(--surface);
+    border-left: 10px solid var(--critical); border-radius: 12px; padding: .5em .8em; }
+  .final.on { display: block; }
+  .final small { display: block; font-size: .5em; color: var(--ink2); font-weight: 600; margin-top: .2em; }
   .pts { font-size: clamp(20px, 2vw, 38px); font-weight: 700; font-variant-numeric: tabular-nums; margin-top: .35em; }
   .pts .antes { color: var(--ink2); font-weight: 500; }
   .pts .dif { font-size: .65em; color: var(--ink2); font-weight: 600; margin-left: .3em; }
@@ -155,9 +162,10 @@
 <body>
 <main>
   <div class="topo">
-    <h1>CAI AGORA</h1>
+    <h1 id="titulo">CAI AGORA</h1>
     <div class="meta"><button id="subs" type="button" class="ligado">🔁 Avisos de substituição ligados</button><button id="cartoes" type="button" class="ligado">🟨 Avisos de cartão ligados</button><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
   </div>
+  <div class="final" id="final" aria-live="polite"></div>
   <div class="lances" id="lances" aria-live="polite"></div>
   <div class="z4" id="beirada"></div>
   <div class="linha-z4">▼ ZONA DE REBAIXAMENTO</div>
@@ -170,7 +178,7 @@
       ataque e defesa de cada time no campeonato, mando de campo e minutos que faltam. Estimativa, não certeza.</div>
   </section>
 
-  <section>
+  <section id="secGols">
     <h2>Se sair um gol</h2>
     <div class="gols" id="gols"></div>
   </section>
@@ -211,8 +219,16 @@
   };
 
   let zonaAnterior = null;
+  /** Situação (risco) de cada time na leitura anterior, para avisar quando o destino é decidido. */
+  let riscoAnterior = null;
   /** Pontos e jogos de cada time antes da rodada (id → {pts, j}). */
   const antesDaRodada = new Map();
+  // Guardado por rodada no navegador: depois do apito a ESPN troca a tabela pelo resultado final,
+  // e sem isso uma página recarregada perdia o "antes → agora".
+  try {
+    const salvo = JSON.parse(localStorage.getItem('antesDaRodada') || 'null');
+    if (salvo && salvo.rodada === RODADA) for (const [id, v] of salvo.mapa) antesDaRodada.set(id, v);
+  } catch (e) { /* guardado corrompido: refaz na próxima leitura */ }
   /** Chance da atualização anterior, para mostrar quanto subiu ou desceu. */
   let chanceAnterior = null;
   /** Chance da última atualização (usada pela janela de cenários). */
@@ -806,19 +822,50 @@
         avisos.push(`${entrou.map(nome).join(' e ')} ENTROU NO Z4` +
           (saiu.length ? `<br><small style="font-size:.5em">${saiu.map(nome).join(' e ')} saiu</small>` : ''));
       }
+      // Destino decidido nesta leitura: quem estava "em risco" virou rebaixado ou salvo de vez.
+      if (riscoAnterior) {
+        const caiu = sit.filter((t) => riscoAnterior.get(t.id) === 'risco' && t.risco === 'rebaixado');
+        const salvou = sit.filter((t) => riscoAnterior.get(t.id) === 'risco' && t.risco === 'salvo');
+        if (caiu.length) avisos.push(`⬇ ${caiu.map((t) => esc(t.nome).toUpperCase()).join(' E ')} REBAIXADO${caiu.length > 1 ? 'S' : ''}`);
+        if (salvou.length) avisos.push(`<small style="font-size:.6em">✓ ${salvou.map((t) => esc(t.nome)).join(', ')} escap${salvou.length > 1 ? 'aram' : 'ou'}</small>`);
+        if (somLigado) {
+          for (const t of caiu) falar(`${t.nome} está rebaixado.`);
+          for (const t of salvou) falar(`${t.nome} escapou do rebaixamento.`);
+        }
+      }
+      riscoAnterior = new Map(sit.map((t) => [t.id, t.risco]));
       if (avisos.length) avisar(avisos.join('<hr style="width:60%;opacity:.4">'), gols.length > 0);
+
+      // Ninguém mais em risco: a rodada está decidida para a briga do Z4.
+      const decidido = !sit.some((t) => t.risco === 'risco');
+      document.getElementById('titulo').textContent = decidido ? 'RODADA DECIDIDA' : 'CAI AGORA';
+      document.getElementById('secGols').hidden = decidido;
+      const fim = document.getElementById('final');
+      fim.classList.toggle('on', decidido);
+      fim.innerHTML = decidido
+        ? `⬇ Rebaixados: ${zona.map((t) => esc(t.nome)).join(', ')}` +
+          `<small>Escaparam por pouco: ${sit.slice(sit.length - QTD_CAI - 4, sit.length - QTD_CAI).map((t) => esc(t.nome)).join(', ')}</small>`
+        : '';
 
       // Pontos antes da rodada: guardados na 1ª leitura em que o time ainda não tinha jogado,
       // porque a ESPN troca a tabela-base pelo resultado final logo depois do apito.
+      const tamanhoAntes = antesDaRodada.size;
       for (const t of base) if (t.j < RODADA && !antesDaRodada.has(t.id)) antesDaRodada.set(t.id, { pts: t.pts, j: t.j });
+      if (antesDaRodada.size !== tamanhoAntes) {
+        try { localStorage.setItem('antesDaRodada', JSON.stringify({ rodada: RODADA, mapa: [...antesDaRodada] })); } catch (e) { /* sem espaço */ }
+      }
       const antesPorId = antesDaRodada;
+      // Faixa grande do card: destino decidido (salvo/rebaixado) ou a situação neste momento.
+      const faixa = (t) => (t.risco === 'rebaixado' ? { classe: 'rebaixado', texto: '▼ REBAIXADO' }
+        : t.risco === 'salvo' ? { classe: 'salvo', texto: '✓ SALVO' }
+        : t.zona ? { classe: 'caindo', texto: '▼ CAINDO' } : { classe: 'escapando', texto: '▲ ESCAPANDO' });
       const card = (t) => {
         const r = RISCO[!t.zona && t.risco === 'risco' ? 'beirada' : t.risco];
         return `<div class="card${t.zona ? '' : ' beirada'}${entrou.includes(t.id) ? ' novo' : ''}${classeCartao(t)}" data-time="${esc(t.id)}"
           role="button" tabindex="0" title="Como o ${esc(t.nome)} escapa">
           <div class="selo"><i style="background:${r.cor}"></i>${r.texto}</div>
           <div class="nome">${escudo(t)}${esc(t.nome)}</div>
-          <div class="agora ${t.zona ? 'caindo' : 'escapando'}">${t.zona ? '▼ CAINDO' : '▲ ESCAPANDO'}</div>
+          <div class="agora ${faixa(t).classe}">${faixa(t).texto}</div>
           <div class="placar">${placarDoTime(t, jogos, porId)}</div>
           <div class="pts">${pontos(t, antesPorId)}${selosCartao(t)}</div>
         </div>`;
