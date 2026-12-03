@@ -195,7 +195,7 @@
   'use strict';
   const RODADA = 38;
   const QTD_CAI = 4;
-  const INTERVALO_MS = 10000; // a ESPN guarda a resposta por 10 s (cache-control: max-age=10)
+  const INTERVALO_MS = 4000; // medido em 02/12: com 10 s o aviso saía até 9 s depois da ESPN; o cache dela é furado pelo parâmetro _
   const ALERTA_MS = 8000;
   const URL_TABELA = 'https://site.api.espn.com/apis/v2/sports/soccer/bra.1/standings';
   const URL_RESUMO = 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/summary';
