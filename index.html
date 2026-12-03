@@ -20,6 +20,31 @@
   .meta { color: var(--ink2); font-size: clamp(13px, 1.1vw, 20px); }
   .ponto { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: var(--good); margin-right: .4em; }
   .ponto.erro { background: var(--critical); }
+  /* Tabela ao vivo: 20 times, Z4 marcado, linha clicável (abre os cenários). */
+  .tabela { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: 12px; overflow: hidden;
+    font-size: clamp(15px, 1.25vw, 24px); font-variant-numeric: tabular-nums; }
+  .tabela th { text-align: right; color: var(--ink2); font-weight: 600; font-size: .75em; padding: .6em .7em;
+    border-bottom: 1px solid var(--grid); }
+  .tabela td { text-align: right; padding: .45em .7em; border-bottom: 1px solid var(--grid); }
+  .tabela th.esq, .tabela td.esq { text-align: left; }
+  .tabela td.time { font-weight: 700; white-space: nowrap; }
+  .tabela td.time img { width: 1.2em; height: 1.2em; object-fit: contain; vertical-align: middle; margin-right: .35em; }
+  .tabela td.pontos { font-weight: 800; }
+  /* A coluna do time leva a sobra de largura; o resto fica justo. */
+  .tabela th, .tabela td { width: 1%; }
+  .tabela th.nome, .tabela td.time { width: auto; }
+  .tabela td.jogo { color: var(--ink2); white-space: nowrap; }
+  .tabela td.jogo b { color: var(--ink); }
+  .tabela td.jogo .vivo { display: inline-block; width: .5em; height: .5em; border-radius: 50%; background: var(--critical);
+    margin-right: .35em; vertical-align: middle; animation: pulsa 1.2s infinite; }
+  @keyframes pulsa { 50% { opacity: .25; } }
+  .tabela .mov { font-size: .7em; font-weight: 700; color: var(--ink2); min-width: 2.6em; display: inline-block; text-align: left; }
+  .tabela tr[data-time] { cursor: pointer; }
+  .tabela tr[data-time]:hover td { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .tabela tr.z4 td:first-child { box-shadow: inset 5px 0 0 var(--critical); }
+  .tabela tr.corte td { border-top: 3px solid var(--critical); }
+  .tabela tr.mudou td { animation: pisca 1s 4; }
+  @media (max-width: 800px) { .tabela .opc { display: none; } }
   #som { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
     border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: 1em; }
   #som.ligado { border-color: var(--good); }
@@ -120,6 +145,15 @@
   <section>
     <h2>Se sair um gol</h2>
     <div class="gols" id="gols"></div>
+  </section>
+
+  <section>
+    <h2>Tabela ao vivo</h2>
+    <table class="tabela" aria-label="Classificação do Brasileirão com os placares ao vivo">
+      <thead><tr><th>#</th><th class="esq nome">Time</th><th>Pts</th><th>J</th><th>V</th><th class="opc">E</th><th class="opc">D</th>
+        <th class="opc">GP</th><th class="opc">GC</th><th>SG</th><th class="esq">Jogo</th></tr></thead>
+      <tbody id="tabela"></tbody>
+    </table>
   </section>
 </main>
 <dialog id="janela" aria-label="Como escapar do rebaixamento"></dialog>
@@ -408,6 +442,63 @@
     return html.join('<br>');
   }
 
+  /** Posição de cada time antes da rodada (só na 1ª leitura com todos ainda sem jogar a rodada). */
+  let posicaoAntes = null;
+  /** Posição na atualização anterior, para piscar a linha de quem mudou de lugar. */
+  let posicaoAnterior = new Map();
+
+  /**
+   * Placar curto do jogo do ponto de vista do time ("● 2-0 x Botafogo · 19'").
+   * @param {object} t Time.
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string} HTML.
+   */
+  function placarCurto(t, jogos, porId) {
+    const g = jogos.find((x) => x.casaId === t.id || x.foraId === t.id);
+    if (!g) return '';
+    const casa = g.casaId === t.id;
+    const adv = porId.get(casa ? g.foraId : g.casaId);
+    const contra = `${casa ? 'x' : '@'} ${esc(adv ? adv.nome : '?')}`;
+    if (g.estado === 'pre') return `${contra} · não começou`;
+    const meus = casa ? g.golsCasa : g.golsFora; const deles = casa ? g.golsFora : g.golsCasa;
+    const vivo = g.estado === 'in' ? '<span class="vivo" aria-label="ao vivo"></span>' : '';
+    return `${vivo}<b>${meus}-${deles}</b> ${contra} · ${g.estado === 'post' ? 'fim' : esc(g.relogio)}`;
+  }
+
+  /**
+   * Linhas da tabela completa com o placar ao vivo somado.
+   * A seta compara com a posição antes da rodada; a linha pisca quando o time troca de lugar.
+   * @param {Array<object>} base Tabela-base.
+   * @param {Array<object>} sit Situação ao vivo (ordenada).
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @param {Map<string,object>} porId Times por id.
+   * @returns {string} HTML do tbody.
+   */
+  function tabelaAoVivo(base, sit, jogos, porId) {
+    if (!posicaoAntes && base.every((t) => t.j < RODADA)) {
+      posicaoAntes = new Map(Tabela.ordenar(base).map((t, i) => [t.id, i + 1]));
+    }
+    const corte = sit.length - QTD_CAI + 1;
+    const html = sit.map((t) => {
+      const antes = posicaoAntes ? posicaoAntes.get(t.id) : undefined;
+      const d = antes === undefined ? 0 : antes - t.pos;
+      const mov = d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '';
+      const mudou = posicaoAnterior.has(t.id) && posicaoAnterior.get(t.id) !== t.pos;
+      const sg = t.gp - t.gc;
+      const cls = [t.zona ? 'z4' : '', t.pos === corte ? 'corte' : '', mudou ? 'mudou' : ''].filter(Boolean).join(' ');
+      return `<tr class="${cls}" data-time="${esc(t.id)}" title="Como o ${esc(t.nome)} escapa">
+        <td>${t.pos}</td>
+        <td class="esq time">${escudoFrase(t)}${esc(t.nome)} <span class="mov">${mov}</span></td>
+        <td class="pontos">${t.pts}</td><td>${t.j}</td><td>${t.v}</td><td class="opc">${t.e}</td><td class="opc">${t.d}</td>
+        <td class="opc">${t.gp}</td><td class="opc">${t.gc}</td><td>${sg > 0 ? '+' : ''}${sg}</td>
+        <td class="esq jogo">${placarCurto(t, jogos, porId)}</td>
+      </tr>`;
+    }).join('');
+    posicaoAnterior = new Map(sit.map((t) => [t.id, t.pos]));
+    return html;
+  }
+
   /**
    * Mostra o aviso de tela cheia por alguns segundos.
    * @param {string} html Conteúdo já escapado.
@@ -519,6 +610,7 @@
         '<div class="vazio">Nenhum gol sozinho muda o Z4 agora.</div>';
 
       document.getElementById('chances').innerHTML = painelDeChances(base, jogos, porId);
+      document.getElementById('tabela').innerHTML = tabelaAoVivo(base, sit, jogos, porId);
 
       zonaAnterior = ids;
       ultimo = { base, jogos, sit, chance: chanceAtual };
