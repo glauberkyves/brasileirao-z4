@@ -526,15 +526,36 @@
       const janela = document.getElementById('janela');
       if (janela.open && janela.dataset.time) abrirCenarios(janela.dataset.time);
       ponto.classList.remove('erro');
-      document.getElementById('atualizado').textContent = `ao vivo · ${new Date().toLocaleTimeString('pt-BR')}`;
+      ultimaLeitura = Date.now();
+      semConexao = null;
+      mostrarIdade();
     } catch (e) {
       ponto.classList.add('erro');
-      document.getElementById('atualizado').textContent = `sem conexão com a ESPN (${e.message}); tentando de novo`;
+      semConexao = e.message;
+      mostrarIdade();
     }
+  }
+
+  /** Hora (ms) da última leitura que deu certo e erro da última tentativa, se falhou. */
+  let ultimaLeitura = null;
+  let semConexao = null;
+
+  /**
+   * Texto do canto: há quantos segundos o placar foi lido (anda a cada segundo,
+   * para não parecer um relógio parado).
+   * @returns {void}
+   */
+  function mostrarIdade() {
+    const el = document.getElementById('atualizado');
+    if (semConexao) { el.textContent = `sem conexão com a ESPN (${semConexao}); tentando de novo`; return; }
+    if (!ultimaLeitura) return;
+    const s = Math.round((Date.now() - ultimaLeitura) / 1000);
+    el.textContent = `ao vivo · placar lido ${s <= 1 ? 'agora' : `há ${s} s`}`;
   }
 
   atualizar();
   setInterval(atualizar, INTERVALO_MS);
+  setInterval(mostrarIdade, 1000);
 </script>
 </body>
 </html>
