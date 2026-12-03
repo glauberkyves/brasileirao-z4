@@ -270,5 +270,39 @@
     return m;
   }
 
-  return { cartoesNovos, cartoesPorTime, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
+  /**
+   * Substituições do resumo de uma partida (/summary?event=…).
+   * Na ESPN o 1º participante é quem entra e o 2º quem sai.
+   * @param {object} json Resposta do summary.
+   * @returns {Array<{id:string,timeId:string,entra:?string,sai:?string,minuto:string}>}
+   */
+  function parseSubstituicoes(json) {
+    const nome = (p) => (p && p.athlete ? p.athlete.displayName : null);
+    return (json.keyEvents || []).filter((k) => k.type && k.type.type === 'substitution').map((k) => ({
+      id: String(k.id),
+      timeId: String(k.team && k.team.id),
+      entra: nome((k.participants || [])[0]),
+      sai: nome((k.participants || [])[1]),
+      minuto: k.clock ? k.clock.displayValue : '',
+    }));
+  }
+
+  /**
+   * Substituições ainda não vistas de um jogo. Na 1ª leitura do jogo só guarda
+   * (não despeja as trocas antigas ao abrir a página). Atualiza `vistos`.
+   * @param {Map<string,Set<string>>} vistos Ids já vistos por jogo (alterado no lugar).
+   * @param {string} jogoId
+   * @param {Array<object>} lista Saída de parseSubstituicoes.
+   * @returns {Array<object>} Novas, com jogoId.
+   */
+  function substituicoesNovas(vistos, jogoId, lista) {
+    const primeira = !vistos.has(jogoId);
+    const ja = vistos.get(jogoId) || new Set();
+    const novas = primeira ? [] : lista.filter((x) => !ja.has(x.id)).map((x) => ({ jogoId, ...x }));
+    for (const x of lista) ja.add(x.id);
+    vistos.set(jogoId, ja);
+    return novas;
+  }
+
+  return { parseSubstituicoes, substituicoesNovas, cartoesNovos, cartoesPorTime, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
 });

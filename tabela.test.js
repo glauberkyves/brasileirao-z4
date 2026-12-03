@@ -204,3 +204,23 @@ test('cartoesPorTime: conta amarelos e vermelhos de cada time', () => {
   assert.deepEqual(m.get('2'), { amarelos: 0, vermelhos: 1 });
   assert.equal(m.get('3'), undefined);
 });
+
+test('parseSubstituicoes lê quem entra e quem sai do resumo da partida', () => {
+  const json = { keyEvents: [
+    { id: '1', type: { type: 'substitution' }, clock: { displayValue: "45'" }, team: { id: '3458' },
+      participants: [{ athlete: { displayName: 'Jorge Rivaldo' } }, { athlete: { displayName: 'Leozinho' } }] },
+    { id: '2', type: { type: 'yellow-card' }, clock: { displayValue: "50'" }, team: { id: '3458' }, participants: [] },
+  ] };
+  assert.deepEqual(T.parseSubstituicoes(json), [
+    { id: '1', timeId: '3458', entra: 'Jorge Rivaldo', sai: 'Leozinho', minuto: "45'" },
+  ]);
+});
+
+test('substituicoesNovas: na 1ª leitura do jogo só guarda; depois avisa as novas', () => {
+  const vistos = new Map();
+  const s1 = { id: '1', timeId: 'A', entra: 'X', sai: 'Y', minuto: "45'" };
+  const s2 = { id: '2', timeId: 'A', entra: 'Z', sai: 'W', minuto: "60'" };
+  assert.deepEqual(T.substituicoesNovas(vistos, 'j1', [s1]), []);
+  assert.deepEqual(T.substituicoesNovas(vistos, 'j1', [s1, s2]), [{ jogoId: 'j1', ...s2 }]);
+  assert.deepEqual(T.substituicoesNovas(vistos, 'j1', [s1, s2]), []);
+});

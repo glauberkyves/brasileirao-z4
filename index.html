@@ -47,14 +47,16 @@
   @media (max-width: 800px) { .tabela .opc { display: none; } }
   #som { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
     border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: 1em; }
-  #som.ligado, #cartoes.ligado { border-color: var(--good); }
-  #cartoes { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
+  #som.ligado, #cartoes.ligado, #subs.ligado { border-color: var(--good); }
+  #cartoes, #subs { font: inherit; font-size: clamp(14px, 1.2vw, 22px); font-weight: 700; padding: .35em .8em; border-radius: 999px;
     border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: .6em; }
   /* Amarelo: aviso pequeno no canto, sem cobrir a tela. */
   #toasts { position: fixed; right: 2vw; bottom: 2vw; display: flex; flex-direction: column; gap: .6em; z-index: 8; }
   .toast { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); border: 2px solid var(--warning);
     border-left: 16px solid var(--warning); border-radius: 12px; padding: .8em 1.1em; font-size: clamp(20px, 1.8vw, 34px);
     font-weight: 800; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); animation: entra .3s ease; max-width: 44vw; }
+  /* Substituição: mesma caixa do amarelo, em azul-acinzentado para não confundir com cartão. */
+  .toast.sub { background: color-mix(in srgb, #3987e5 14%, var(--surface)); border-color: #3987e5; }
   .toast small { display: block; color: var(--ink2); font-weight: 500; font-size: .75em; }
   @keyframes entra { from { transform: translateY(20px); opacity: 0; } }
   /* Cartões do time na rodada, fixos ao lado do nome. */
@@ -147,7 +149,7 @@
 <main>
   <div class="topo">
     <h1>CAI AGORA</h1>
-    <div class="meta"><button id="cartoes" type="button" class="ligado">🟨 Avisos de cartão ligados</button><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
+    <div class="meta"><button id="subs" type="button" class="ligado">🔁 Avisos de substituição ligados</button><button id="cartoes" type="button" class="ligado">🟨 Avisos de cartão ligados</button><button id="som" type="button">🔇 Ativar som de gol</button><span class="ponto" id="ponto"></span><span id="atualizado">carregando…</span></div>
   </div>
   <div class="z4" id="beirada"></div>
   <div class="linha-z4">▼ ZONA DE REBAIXAMENTO</div>
@@ -188,6 +190,7 @@
   const INTERVALO_MS = 10000; // a ESPN guarda a resposta por 10 s (cache-control: max-age=10)
   const ALERTA_MS = 8000;
   const URL_TABELA = 'https://site.api.espn.com/apis/v2/sports/soccer/bra.1/standings';
+  const URL_RESUMO = 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/summary';
   const URL_JOGOS = 'https://site.api.espn.com/apis/site/v2/sports/soccer/bra.1/scoreboard';
 
   /** Status: cor reservada + ícone + texto (nunca só a cor). */
@@ -228,7 +231,7 @@
       if (tentativa) await new Promise((r) => setTimeout(r, 1000 * tentativa));
       try {
         // Parâmetro novo a cada busca: fura o cache da CDN da ESPN, que às vezes devolve placar velho.
-        const r = await fetch(`${url}?_=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+        const r = await fetch(`${url}${url.includes('?') ? '&' : '?'}_=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return await r.json();
       } catch (e) { ultimo = e; }
@@ -445,6 +448,55 @@
   });
   mostrarBotaoCartoes();
 
+  /** Avisos de substituição: ligados por padrão; a escolha fica salva neste navegador. */
+  let avisosSubs = localStorage.getItem('avisosSubs') !== '0';
+  const SUBS_MS = 20000; // 1 consulta de resumo por jogo em risco a cada 20 s
+  /** Ids de substituição já vistos por jogo (a 1ª leitura de cada jogo só guarda). */
+  const subsVistas = new Map();
+
+  /**
+   * Atualiza o botão dos avisos de substituição conforme o estado.
+   * @returns {void}
+   */
+  function mostrarBotaoSubs() {
+    const b = document.getElementById('subs');
+    b.textContent = avisosSubs ? '🔁 Avisos de substituição ligados' : '⬜ Avisos de substituição desligados';
+    b.classList.toggle('ligado', avisosSubs);
+  }
+  document.getElementById('subs').addEventListener('click', () => {
+    avisosSubs = !avisosSubs;
+    localStorage.setItem('avisosSubs', avisosSubs ? '1' : '0');
+    mostrarBotaoSubs();
+  });
+  mostrarBotaoSubs();
+
+  /**
+   * Busca o resumo dos jogos em andamento que têm time ainda em risco e avisa as
+   * substituições novas (aviso no canto + voz, se o som estiver ligado).
+   * Só esses jogos: na rodada inteira são dezenas de trocas e o painel é do Z4.
+   * @returns {Promise<void>}
+   */
+  async function verificarSubstituicoes() {
+    if (!avisosSubs || !ultimo) return;
+    const { jogos, sit } = ultimo;
+    const porId = new Map(sit.map((t) => [t.id, t]));
+    const emRisco = (id) => porId.get(id) && porId.get(id).risco === 'risco';
+    const alvo = jogos.filter((g) => g.estado === 'in' && (emRisco(g.casaId) || emRisco(g.foraId)));
+    const art = (nome) => (FEMININO.has(nome) ? 'da' : 'do');
+    for (const g of alvo) {
+      let lista;
+      try {
+        lista = Tabela.parseSubstituicoes(await buscar(`${URL_RESUMO}?event=${encodeURIComponent(g.id)}`));
+      } catch (e) { continue; } // resumo fora do ar: tenta de novo na próxima rodada
+      for (const sub of Tabela.substituicoesNovas(subsVistas, g.id, lista)) {
+        const time = porId.get(sub.timeId) ? porId.get(sub.timeId).nome : '';
+        const jogo = `${porId.get(g.casaId).nome} x ${porId.get(g.foraId).nome} · ${sub.minuto}`;
+        toast(`🔁 ${esc(time)}: sai ${esc(sub.sai || '?')}, entra ${esc(sub.entra || '?')}<small>${esc(jogo)}</small>`, 'sub');
+        if (somLigado) falar(`Substituição ${art(time)} ${time}: sai ${sub.sai || ''}, entra ${sub.entra || ''}.`);
+      }
+    }
+  }
+
   /**
    * Apito de juiz: três silvos curtos com trinado (onda senoidal ~2,8 kHz).
    * @returns {void}
@@ -471,9 +523,9 @@
    * @param {string} html Conteúdo já escapado.
    * @returns {void}
    */
-  function toast(html) {
+  function toast(html, classe = '') {
     const el = document.createElement('div');
-    el.className = 'toast'; el.innerHTML = html;
+    el.className = `toast ${classe}`; el.innerHTML = html;
     const box = document.getElementById('toasts');
     box.appendChild(el);
     while (box.children.length > 4) box.firstChild.remove();
@@ -790,6 +842,7 @@
   atualizar();
   setInterval(atualizar, INTERVALO_MS);
   setInterval(mostrarIdade, 1000);
+  setInterval(verificarSubstituicoes, SUBS_MS);
 </script>
 </body>
 </html>
