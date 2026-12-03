@@ -41,7 +41,7 @@
   .tabela .mov { font-size: .7em; font-weight: 700; color: var(--ink2); min-width: 2.6em; display: inline-block; text-align: left; }
   .tabela tr[data-time] { cursor: pointer; }
   .tabela tr[data-time]:hover td { background: color-mix(in srgb, var(--ink) 6%, transparent); }
-  .tabela tr.z4 td:first-child { box-shadow: inset 5px 0 0 var(--critical); }
+  .tabela tr.na-zona td:first-child { box-shadow: inset 5px 0 0 var(--critical); }
   .tabela tr.corte td { border-top: 3px solid var(--critical); }
   .tabela tr.mudou td { animation: pisca 1s 4; }
   @media (max-width: 800px) { .tabela .opc { display: none; } }
@@ -486,7 +486,7 @@
       const mov = d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '';
       const mudou = posicaoAnterior.has(t.id) && posicaoAnterior.get(t.id) !== t.pos;
       const sg = t.gp - t.gc;
-      const cls = [t.zona ? 'z4' : '', t.pos === corte ? 'corte' : '', mudou ? 'mudou' : ''].filter(Boolean).join(' ');
+      const cls = [t.zona ? 'na-zona' : '', t.pos === corte ? 'corte' : '', mudou ? 'mudou' : ''].filter(Boolean).join(' ');
       return `<tr class="${cls}" data-time="${esc(t.id)}" title="Como o ${esc(t.nome)} escapa">
         <td>${t.pos}</td>
         <td class="esq time">${escudoFrase(t)}${esc(t.nome)} <span class="mov">${mov}</span></td>
