@@ -192,3 +192,15 @@ test('expulsos: conta vermelhos por time', () => {
   ])];
   assert.deepEqual([...T.expulsos(jogos)], [['2', 2]]);
 });
+
+test('cartoesPorTime: conta amarelos e vermelhos de cada time', () => {
+  const jogos = [comCartoes([
+    { timeId: '1', jogador: 'A', minuto: "1'", tipo: 'amarelo' },
+    { timeId: '1', jogador: 'B', minuto: "5'", tipo: 'amarelo' },
+    { timeId: '2', jogador: 'C', minuto: "9'", tipo: 'vermelho' },
+  ])];
+  const m = T.cartoesPorTime(jogos);
+  assert.deepEqual(m.get('1'), { amarelos: 2, vermelhos: 0 });
+  assert.deepEqual(m.get('2'), { amarelos: 0, vermelhos: 1 });
+  assert.equal(m.get('3'), undefined);
+});

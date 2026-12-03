@@ -253,5 +253,22 @@
     return m;
   }
 
-  return { cartoesNovos, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
+  /**
+   * Amarelos e vermelhos de cada time na rodada.
+   * @param {Array<object>} jogos Jogos da rodada.
+   * @returns {Map<string,{amarelos:number,vermelhos:number}>} Só times com algum cartão.
+   */
+  function cartoesPorTime(jogos) {
+    const m = new Map();
+    for (const g of jogos) {
+      for (const c of g.cartoes || []) {
+        const t = m.get(c.timeId) || { amarelos: 0, vermelhos: 0 };
+        if (c.tipo === 'vermelho') t.vermelhos += 1; else t.amarelos += 1;
+        m.set(c.timeId, t);
+      }
+    }
+    return m;
+  }
+
+  return { cartoesNovos, cartoesPorTime, expulsos, golsNovos, parseStandings, parseScoreboard, tabelaAoVivo, ordenar, situacao, simularGol };
 });

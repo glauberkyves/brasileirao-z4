@@ -52,12 +52,20 @@
     border: 2px solid var(--grid); background: var(--surface); color: var(--ink); cursor: pointer; margin-right: .6em; }
   /* Amarelo: aviso pequeno no canto, sem cobrir a tela. */
   #toasts { position: fixed; right: 2vw; bottom: 2vw; display: flex; flex-direction: column; gap: .6em; z-index: 8; }
-  .toast { background: var(--surface); border: 1px solid var(--grid); border-left: 8px solid var(--warning); border-radius: 10px;
-    padding: .7em 1em; font-size: clamp(15px, 1.3vw, 24px); font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
-    animation: entra .3s ease; max-width: 36vw; }
+  .toast { background: color-mix(in srgb, var(--warning) 14%, var(--surface)); border: 2px solid var(--warning);
+    border-left: 16px solid var(--warning); border-radius: 12px; padding: .8em 1.1em; font-size: clamp(20px, 1.8vw, 34px);
+    font-weight: 800; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); animation: entra .3s ease; max-width: 44vw; }
   .toast small { display: block; color: var(--ink2); font-weight: 500; font-size: .75em; }
   @keyframes entra { from { transform: translateY(20px); opacity: 0; } }
-  .expulso { font-size: .8em; margin-left: .3em; white-space: nowrap; }
+  /* Cartões do time na rodada, fixos ao lado do nome. */
+  .selos { font-size: .6em; margin-left: .4em; white-space: nowrap; font-weight: 700; vertical-align: middle; }
+  .selos .am { background: var(--warning); color: #0b0b0b; border-radius: 4px; padding: 0 .35em; margin-right: .25em; }
+  .selos .vm { background: var(--critical); color: #fff; border-radius: 4px; padding: 0 .35em; }
+  /* Time que acabou de levar cartão: o card/linha pisca na cor do cartão. */
+  .card.levou-amarelo, .tabela tr.levou-amarelo td { animation: piscaAmarelo .9s 5; }
+  .card.levou-vermelho, .tabela tr.levou-vermelho td { animation: piscaVermelho .9s 6; }
+  @keyframes piscaAmarelo { 50% { background: color-mix(in srgb, var(--warning) 45%, var(--surface)); } }
+  @keyframes piscaVermelho { 50% { background: color-mix(in srgb, var(--critical) 55%, var(--surface)); } }
   .alerta.gol { background: color-mix(in srgb, var(--good) 88%, black); }
 
   /* Os 4 que caem agora: o dado principal, bem grande. */
@@ -364,17 +372,32 @@
     return `<span class="antes">${b.pts}</span> → ${t.pts} pts<span class="dif">${dif > 0 ? '+' + dif : '+0'}</span>`;
   }
 
-  /** Expulsos por time na última leitura (id → nº de vermelhos). */
-  let expulsosPorTime = new Map();
+  /** Cartões por time na última leitura (id → {amarelos, vermelhos}). */
+  let cartoesDoTime = new Map();
+  /** Times que acabaram de levar cartão (id → 'amarelo' | 'vermelho'), para piscar card e linha. */
+  let levouCartao = new Map();
 
   /**
-   * Selo 🟥 com o número de expulsos do time na rodada (vazio se nenhum).
+   * Selos fixos com os cartões do time na rodada (🟨 2  🟥 1); vazio se nenhum.
    * @param {object} t Time.
    * @returns {string} HTML.
    */
-  function vermelhos(t) {
-    const n = expulsosPorTime.get(t.id) || 0;
-    return n ? `<span class="expulso" title="${n} expulso(s) na rodada">${'🟥'.repeat(n)}</span>` : '';
+  function selosCartao(t) {
+    const c = cartoesDoTime.get(t.id);
+    if (!c) return '';
+    const am = c.amarelos ? `<span class="am" title="${c.amarelos} amarelo(s)">🟨${c.amarelos}</span>` : '';
+    const vm = c.vermelhos ? `<span class="vm" title="${c.vermelhos} expulso(s)">🟥${c.vermelhos}</span>` : '';
+    return `<span class="selos">${am}${vm}</span>`;
+  }
+
+  /**
+   * Classe para piscar o card/linha do time que acabou de levar cartão.
+   * @param {object} t Time.
+   * @returns {string} ' levou-amarelo', ' levou-vermelho' ou ''.
+   */
+  function classeCartao(t) {
+    const tipo = levouCartao.get(t.id);
+    return tipo ? ` levou-${tipo}` : '';
   }
 
   /** Jogos da leitura anterior, para achar os gols novos. */
@@ -598,10 +621,10 @@
       const mov = d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : '';
       const mudou = posicaoAnterior.has(t.id) && posicaoAnterior.get(t.id) !== t.pos;
       const sg = t.gp - t.gc;
-      const cls = [t.zona ? 'na-zona' : '', t.pos === corte ? 'corte' : '', mudou ? 'mudou' : ''].filter(Boolean).join(' ');
+      const cls = [t.zona ? 'na-zona' : '', t.pos === corte ? 'corte' : '', mudou ? 'mudou' : ''].filter(Boolean).join(' ') + classeCartao(t);
       return `<tr class="${cls}" data-time="${esc(t.id)}" title="Como o ${esc(t.nome)} escapa">
         <td>${t.pos}</td>
-        <td class="esq time">${escudoFrase(t)}${esc(t.nome)}${vermelhos(t)} <span class="mov">${mov}</span></td>
+        <td class="esq time">${escudoFrase(t)}${esc(t.nome)}${selosCartao(t)} <span class="mov">${mov}</span></td>
         <td class="pontos">${t.pts}</td><td>${t.j}</td><td>${t.v}</td><td class="opc">${t.e}</td><td class="opc">${t.d}</td>
         <td class="opc">${t.gp}</td><td class="opc">${t.gc}</td><td>${sg > 0 ? '+' : ''}${sg}</td>
         <td class="esq jogo">${placarCurto(t, jogos, porId)}</td>
@@ -668,7 +691,7 @@
       const base = Tabela.parseStandings(jt);
       const jogos = Tabela.parseScoreboard(jj);
       const sit = Tabela.situacao(base, jogos, RODADA, QTD_CAI);
-      expulsosPorTime = Tabela.expulsos(jogos);
+      cartoesDoTime = Tabela.cartoesPorTime(jogos);
       const porId = new Map(sit.map((t) => [t.id, t]));
       const nome = (id) => esc(porId.get(id).nome);
       const zona = sit.filter((t) => t.zona);
@@ -680,6 +703,9 @@
       // Gols desde a última leitura: buzina + voz + tela; o aviso do Z4 vem junto, embaixo.
       const gols = Tabela.golsNovos(jogosAnteriores, jogos);
       const cartoes = avisosCartao ? Tabela.cartoesNovos(jogosAnteriores, jogos) : [];
+      // Só pisca nesta renderização; na próxima leitura volta ao normal (vermelho ganha do amarelo).
+      levouCartao = new Map();
+      for (const c of cartoes) if (levouCartao.get(c.timeId) !== 'vermelho') levouCartao.set(c.timeId, c.tipo);
       jogosAnteriores = jogos;
       const avisos = gols.length ? [anunciarGols(gols, jogos, porId)] : [];
       // Gol tem prioridade na voz: com gol e cartão juntos, o cartão fala depois.
@@ -696,13 +722,13 @@
       const antesPorId = antesDaRodada;
       const card = (t) => {
         const r = RISCO[!t.zona && t.risco === 'risco' ? 'beirada' : t.risco];
-        return `<div class="card${t.zona ? '' : ' beirada'}${entrou.includes(t.id) ? ' novo' : ''}" data-time="${esc(t.id)}"
+        return `<div class="card${t.zona ? '' : ' beirada'}${entrou.includes(t.id) ? ' novo' : ''}${classeCartao(t)}" data-time="${esc(t.id)}"
           role="button" tabindex="0" title="Como o ${esc(t.nome)} escapa">
           <div class="selo"><i style="background:${r.cor}"></i>${r.texto}</div>
-          <div class="nome">${escudo(t)}${esc(t.nome)}${vermelhos(t)}</div>
+          <div class="nome">${escudo(t)}${esc(t.nome)}</div>
           <div class="agora ${t.zona ? 'caindo' : 'escapando'}">${t.zona ? '▼ CAINDO' : '▲ ESCAPANDO'}</div>
           <div class="placar">${placarDoTime(t, jogos, porId)}</div>
-          <div class="pts">${pontos(t, antesPorId)}</div>
+          <div class="pts">${pontos(t, antesPorId)}${selosCartao(t)}</div>
         </div>`;
       };
       // Os 4 logo acima do Z4 (13º ao 16º): junto com o Z4, os últimos 8.
